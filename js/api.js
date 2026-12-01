@@ -43,9 +43,21 @@ async function getHistory(item, type = 'ah', hours = 24) {
   return fetchWithCache(`${API_BASE}/v1/history?item=${encodeURIComponent(item)}&type=${type}&hours=${hours}`, `hist-${item}-${type}-${hours}`);
 }
 
+/**
+ * Format a monetary value with $ and smart abbreviation.
+ * Examples: $1,234 · $250K · $1.6M · $75.5B
+ */
 function formatPrice(p) {
-  if (p == null) return 'N/A';
-  return Math.round(p).toLocaleString();
+  if (p == null || isNaN(p)) return 'N/A';
+  const n = Number(p);
+  if (n === 0) return '$0';
+  const abs = Math.abs(n);
+  const sign = n < 0 ? '-' : '';
+  if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(abs >= 1e13 ? 0 : 1)}T`;
+  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(abs >= 1e10 ? 0 : 1)}B`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(abs >= 1e7 ? 0 : 1)}M`;
+  if (abs >= 1e4) return `${sign}$${(abs / 1e3).toFixed(abs >= 1e5 ? 0 : 1)}K`;
+  return `${sign}$${Math.round(abs).toLocaleString()}`;
 }
 
 function formatItemName(id) {
