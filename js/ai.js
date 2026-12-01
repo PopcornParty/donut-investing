@@ -54,7 +54,7 @@ function getAIResponse(query, context = {}) {
   const opts = responses[key] || responses.invest;
   let reply = opts[Math.floor(Math.random() * opts.length)];
   if (context.topItem) reply += ` Current high-value example: ${context.topItem}.`;
-  return reply + " All insights are based on available Auction House asking prices and snapshots. Not financial advice.";
+  return reply + " All figures use $ and are based on available Auction House asking prices and snapshots. Not financial advice.";
 }
 
 const suggested = [
