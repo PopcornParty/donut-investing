@@ -2,99 +2,137 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Donut Investing | Trading Terminal</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>🍩 Donut Investing | Trading Terminal</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍩</text></svg>">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <div id="app">
-    <nav class="sidebar">
+    <!-- Mobile header -->
+    <header class="mobile-header">
+      <button class="hamburger" id="hamburger" aria-label="Menu">☰</button>
       <div class="logo">🍩 Donut Investing</div>
+      <div class="mobile-balance" id="mobile-balance">--</div>
+    </header>
+
+    <!-- Sidebar / Navigation -->
+    <nav class="sidebar" id="sidebar">
+      <div class="logo desktop-only">🍩 Donut Investing</div>
       <ul class="nav-links">
-        <li><a href="#dashboard" class="active">Dashboard</a></li>
-        <li><a href="#market">Market</a></li>
-        <li><a href="#portfolio">Portfolio</a></li>
-        <li><a href="#planner">Planner</a></li>
-        <li><a href="#watchlist">Watchlist</a></li>
-        <li><a href="#journal">Journal</a></li>
-        <li><a href="#ai">Donut AI</a></li>
-        <li><a href="#compare">Compare</a></li>
+        <li><a href="#dashboard" data-view="dashboard" class="active">Dashboard</a></li>
+        <li><a href="#market" data-view="market">Market</a></li>
+        <li><a href="#portfolio" data-view="portfolio">Portfolio</a></li>
+        <li><a href="#planner" data-view="planner">Planner</a></li>
+        <li><a href="#watchlist" data-view="watchlist">Watchlist</a></li>
+        <li><a href="#journal" data-view="journal">Journal</a></li>
+        <li><a href="#ai" data-view="ai">Donut AI</a></li>
+        <li><a href="#compare" data-view="compare">Compare</a></li>
       </ul>
-      <div class="status" id="data-status">Loading...</div>
+      <div class="status" id="data-status">Ready</div>
+      <button class="retry-btn" id="retry-btn" style="display:none;">Retry Data</button>
     </nav>
+
+    <!-- Overlay for mobile menu -->
+    <div class="overlay" id="overlay"></div>
+
     <main class="content">
       <header class="topbar">
         <div class="search-bar">
-          <input type="text" id="global-search" placeholder="Search items...">
+          <input type="text" id="global-search" placeholder="Search items..." autocomplete="off">
+          <div id="search-results" class="search-results"></div>
         </div>
-        <div class="user-balance" id="balance-display">Balance: --</div>
+        <div class="user-balance desktop-only" id="balance-display">Balance: --</div>
       </header>
+
+      <!-- Dashboard -->
       <section id="view-dashboard" class="view active">
         <h1>Market Dashboard</h1>
         <div class="stats-grid" id="dashboard-stats"></div>
-        <div class="charts-row">
-          <canvas id="overview-chart"></canvas>
-        </div>
         <div class="panels">
           <div class="panel" id="top-value"></div>
           <div class="panel" id="movers"></div>
           <div class="panel" id="most-listed"></div>
         </div>
       </section>
+
+      <!-- Market -->
       <section id="view-market" class="view">
-        <h1>Auction House Market</h1>
+        <h1>Auction House</h1>
         <div class="filters">
-          <select id="sort-by"><option value="value">Highest Value</option><option value="price">Price</option><option value="listings">Listings</option></select>
+          <select id="sort-by">
+            <option value="value">Highest Value</option>
+            <option value="price">Price</option>
+            <option value="listings">Listings</option>
+          </select>
           <input type="text" id="market-search" placeholder="Filter items...">
         </div>
         <div id="market-table" class="table-container"></div>
       </section>
+
+      <!-- Item details -->
       <section id="view-item" class="view">
         <div id="item-details"></div>
       </section>
+
+      <!-- Portfolio -->
       <section id="view-portfolio" class="view">
         <h1>My Collection</h1>
         <div class="portfolio-controls">
           <button id="add-purchase">Record Purchase</button>
+          <button id="add-sale">Record Sale</button>
           <button id="set-balance">Set Balance</button>
-          <button id="export-data">Export JSON</button>
-          <button id="import-data">Import JSON</button>
+          <button id="export-data">Export</button>
+          <button id="import-data">Import</button>
         </div>
-        <div id="portfolio-summary"></div>
+        <div id="portfolio-summary" class="stats-grid"></div>
         <div id="collection-grid" class="collection-grid"></div>
         <div id="transaction-history"></div>
       </section>
+
+      <!-- Planner -->
       <section id="view-planner" class="view">
         <h1>Investment Planner</h1>
-        <div id="planner-form"></div>
+        <div id="planner-form" class="panel"></div>
         <div id="active-plans"></div>
       </section>
+
+      <!-- Watchlist -->
       <section id="view-watchlist" class="view">
         <h1>Watchlist</h1>
         <div id="watchlist-items"></div>
       </section>
+
+      <!-- Journal -->
       <section id="view-journal" class="view">
         <h1>Investment Journal</h1>
+        <div class="journal-input-area">
+          <textarea id="journal-input" placeholder="Write your investment note..."></textarea>
+          <button id="save-journal">Save Note</button>
+        </div>
         <div id="journal-entries"></div>
-        <textarea id="journal-input" placeholder="Write your investment note..."></textarea>
-        <button id="save-journal">Save Note</button>
       </section>
+
+      <!-- AI -->
       <section id="view-ai" class="view">
-        <h1>Donut AI</h1>
+        <h1>🍩 Donut AI</h1>
         <div id="ai-chat"></div>
         <div class="ai-input">
-          <input type="text" id="ai-query" placeholder="Ask about the market or your portfolio...">
+          <input type="text" id="ai-query" placeholder="Ask about the market or portfolio...">
           <button id="ai-send">Send</button>
         </div>
         <div id="suggested-questions"></div>
       </section>
+
+      <!-- Compare -->
       <section id="view-compare" class="view">
         <h1>Item Comparison</h1>
-        <div id="compare-selectors"></div>
+        <div id="compare-selectors" class="panel"></div>
         <div id="compare-results"></div>
       </section>
     </main>
   </div>
+
   <script src="js/api.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/analysis.js"></script>
