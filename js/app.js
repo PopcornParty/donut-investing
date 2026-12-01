@@ -22,13 +22,13 @@ function init() {
   loadMarketData();
 }
 
-async function loadMarketData() {
+async function loadMarketData(force = false) {
   if (isLoading) return;
   isLoading = true;
-  updateStatus('Loading market data...');
+  updateStatus(force ? 'Refreshing...' : 'Loading market data...');
   showRetry(false);
   try {
-    const ah = await getAHItems();
+    const ah = await getAHItems(force);
     lastSnapshot = {
       at: ah.snapshot?.at || Date.now(),
       pages: ah.snapshot?.pages || 0,
@@ -41,7 +41,7 @@ async function loadMarketData() {
     updateStatus('Fetching expensive item prices...');
     expensiveItems = [];
     for (const id of PRIORITY_ITEMS) {
-      const real = await getRealPrice(id);
+      const real = await getRealPrice(id, force);
       if (real && real.unit_price) {
         expensiveItems.push({
           item: id,
@@ -64,6 +64,7 @@ async function loadMarketData() {
     renderBalance();
     if (currentView === 'market') renderMarket();
     if (currentView === 'portfolio') renderPortfolio();
+    if (currentView === 'investments') renderInvestments();
   } catch (e) {
     console.error(e);
     updateStatus('Failed to load data');
@@ -94,6 +95,7 @@ function setupNavigation() {
     });
   });
   document.getElementById('retry-btn')?.addEventListener('click', loadMarketData);
+  document.getElementById('refresh-btn')?.addEventListener('click', () => loadMarketData(true));
 }
 
 function showView(view) {
@@ -113,6 +115,7 @@ function showView(view) {
   if (view === 'ai') renderAISuggestions();
   if (view === 'compare') renderCompare();
   if (view === 'alerts') renderAlerts();
+  if (view === 'investments') renderInvestments();
 }
 
 function setupMobileMenu() {
@@ -232,6 +235,91 @@ function renderDashboard() {
         Local observations: ${Object.keys(localObs).length} items.
       </p>
       <p style="font-size:0.85rem;color:var(--warning);margin-top:6px">Expensive item prices come from dedicated searches, not the incomplete cheapest-first overview. Historical averages require accumulated observations.</p>`;
+  }
+}
+
+function renderInvestments() {
+  const localObs = loadLocalObservations();
+  const ranked = rankInvestments(expensiveItems, localObs);
+  const best = getBestOpportunity(ranked);
+  const recoveries = getRecoveries(ranked);
+  const drops = getDrops(ranked);
+  const highRisk = getHighRisk(ranked);
+
+  const summary = document.getElementById('invest-summary');
+  if (summary) {
+    summary.innerHTML = `
+      <div class="stat-card"><h3>Tracked</h3><div class="value">${expensiveItems.length}</div></div>
+      <div class="stat-card"><h3>With History</h3><div class="value">${ranked.filter(r => r.changes && r.changes.points >= 3).length}</div></div>
+      <div class="stat-card"><h3>Buy Candidates</h3><div class="value">${ranked.filter(r => r.analysis.recommendation.includes('BUY')).length}</div></div>
+      <div class="stat-card"><h3>High Risk</h3><div class="value">${highRisk.length}</div></div>
+    `;
+  }
+
+  const bestEl = document.getElementById('invest-best');
+  if (bestEl) {
+    if (best) {
+      const pct = best.changes && best.changes.avg ? (((best.price - best.changes.avg) / best.changes.avg) * 100).toFixed(0) : null;
+      bestEl.innerHTML = `<h3>Best Opportunity</h3>
+        <div style="cursor:pointer" onclick="showItem('${best.item}')">
+          <strong>${formatItemName(best.item)}</strong> · ${formatPrice(best.price)}<br>
+          <span style="color:var(--accent)">${best.analysis.recommendation}</span> · Confidence: ${best.analysis.confidence}<br>
+          <span style="font-size:0.85rem;color:var(--text-muted)">${best.analysis.reasons[0] || 'Limited evidence.'}</span>
+          ${pct != null ? `<br><span style="font-size:0.85rem">${pct}% vs recorded average</span>` : '<br><span style="font-size:0.85rem;color:var(--warning)">Insufficient history for average comparison</span>'}
+        </div>`;
+    } else {
+      bestEl.innerHTML = '<h3>Best Opportunity</h3><p style="color:var(--text-muted)">No candidates yet. History builds as you use the site and snapshots accumulate.</p>';
+    }
+  }
+
+  const recEl = document.getElementById('invest-recoveries');
+  if (recEl) {
+    recEl.innerHTML = '<h3>Potential Recoveries</h3>' +
+      (recoveries.length ? recoveries.map(r => `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${r.item}')">${formatItemName(r.item)} · near low</div>`).join('') : '<p style="color:var(--text-muted);font-size:0.9rem">None detected with current data.</p>');
+  }
+
+  const dropEl = document.getElementById('invest-drops');
+  if (dropEl) {
+    dropEl.innerHTML = '<h3>Recent Drops</h3>' +
+      (drops.length ? drops.map(r => `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${r.item}')">${formatItemName(r.item)} · ${r.changes.h24.pct.toFixed(0)}% (24h)</div>`).join('') : '<p style="color:var(--text-muted);font-size:0.9rem">No significant drops in available history.</p>');
+  }
+
+  const table = document.getElementById('invest-rankings');
+  if (table) {
+    if (!ranked.length) {
+      table.innerHTML = '<p style="padding:16px;color:var(--text-muted)">No expensive items loaded. Data loads in the background or from cache.</p>';
+    } else {
+      table.innerHTML = `<table>
+        <thead><tr><th>#</th><th>Item</th><th>Price</th><th>vs Avg</th><th>Listings</th><th>Rating</th><th>Confidence</th></tr></thead>
+        <tbody>
+          ${ranked.slice(0, 20).map((r, i) => {
+            const pct = r.changes && r.changes.avg ? (((r.price - r.changes.avg) / r.changes.avg) * 100).toFixed(0) + '%' : '—';
+            return `<tr onclick="showItem('${r.item}')">
+              <td>${i + 1}</td>
+              <td>${formatItemName(r.item)}</td>
+              <td>${formatPrice(r.price)}</td>
+              <td>${pct}</td>
+              <td>${r.listings}</td>
+              <td>${r.analysis.recommendation}</td>
+              <td>${r.analysis.confidence}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`;
+    }
+  }
+
+  const chart = document.getElementById('invest-chart');
+  const note = document.getElementById('invest-chart-note');
+  if (chart && best) {
+    const pts = localObs[best.item] || [];
+    if (pts.length >= 2) {
+      drawLineChart(chart, pts, formatItemName(best.item) + ' (local observations)');
+      if (note) note.textContent = `${pts.length} local observations. API history is limited to ~24h and is not auto-fetched for every candidate.`;
+    } else {
+      chart.getContext('2d').clearRect(0, 0, chart.width || 600, chart.height || 200);
+      if (note) note.textContent = 'Insufficient local observations for a chart. Open the item to collect more data over time.';
+    }
   }
 }
 
@@ -605,6 +693,7 @@ window.deletePlan = deletePlan;
 window.deleteJournal = deleteJournal;
 window.sendAI = sendAI;
 window.renderAlerts = renderAlerts;
+window.renderInvestments = renderInvestments;
 window.markAlertsRead = markAlertsRead;
 window.clearAlerts = clearAlerts;
 window.loadMarketData = loadMarketData;
