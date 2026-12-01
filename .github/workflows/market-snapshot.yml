@@ -1,0 +1,87 @@
+name: Market Snapshot
+
+on:
+  schedule:
+    # Every 6 hours (UTC). Stays well under keyless rate limits.
+    - cron: '15 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect market snapshot
+        run: |
+          set -e
+          mkdir -p data/snapshots
+          TS=$(date -u +%Y-%m-%dT%H-%M-%SZ)
+          OUT="data/snapshots/${TS}.json"
+
+          # Overview (cheapest-first partial sweep)
+          OVERVIEW=$(curl -sS -H "Accept: application/json" "https://api.donutapi.app/v1/ah/items")
+
+          # Priority items (real search prices). Keep this list short to respect rate limits.
+          PRIORITY="netherite_ingot elytra totem_of_undying diamond_block emerald_block netherite_sword kelp diamond"
+          PRIORITY_JSON="[]"
+          for item in $PRIORITY; do
+            sleep 1
+            RESP=$(curl -sS -H "Accept: application/json" "https://api.donutapi.app/v1/ah?item=${item}&limit=5" || echo '{"listings":[]}')
+            LOW=$(echo "$RESP" | python3 -c "import json,sys; d=json.load(sys.stdin); l=d.get('listings') or []; print(l[0]['unit_price'] if l else '')" 2>/dev/null || echo "")
+            CNT=$(echo "$RESP" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d.get('listings') or []))" 2>/dev/null || echo 0)
+            SRC=$(echo "$RESP" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('snapshot',{}).get('source',''))" 2>/dev/null || echo "")
+            if [ -n "$LOW" ]; then
+              PRIORITY_JSON=$(echo "$PRIORITY_JSON" | python3 -c "
+import json,sys
+arr=json.load(sys.stdin)
+arr.append({'item':'$item','unit_price':float('$LOW'),'listings':int('$CNT'),'source':'$SRC'})
+print(json.dumps(arr))
+")
+            fi
+          done
+
+          python3 - <<PY
+import json, datetime
+overview = json.loads('''$OVERVIEW''')
+priority = json.loads('''$PRIORITY_JSON''')
+snap = {
+  "collected_at": datetime.datetime.utcnow().isoformat() + "Z",
+  "overview": {
+    "snapshot": overview.get("snapshot"),
+    "item_count": len(overview.get("items") or []),
+    "items": [
+      {
+        "item": i["item"],
+        "lowest_unit_price": i.get("lowest_unit_price"),
+        "listings": i.get("listings"),
+        "total_count": i.get("total_count")
+      }
+      for i in (overview.get("items") or [])
+      if i.get("lowest_unit_price")
+    ]
+  },
+  "priority": priority
+}
+with open("$OUT", "w") as f:
+  json.dump(snap, f, indent=2)
+print(f"Wrote $OUT with {len(priority)} priority items and {snap['overview']['item_count']} overview items")
+with open("data/snapshots/latest.json", "w") as f:
+  json.dump(snap, f, indent=2)
+print("Updated data/snapshots/latest.json")
+PY
+
+      - name: Commit snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/snapshots
+          if git diff --staged --quiet; then
+            echo "No changes"
+          else
+            git commit -m "Market snapshot $(date -u +%Y-%m-%dT%H:%M)"
+            git push
+          fi
