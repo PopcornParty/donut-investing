@@ -1,11 +1,30 @@
-// app.js - Main application logic (complete)
+// app.js - Main application logic
 let marketItems = [];
 let expensiveItems = [];
 let currentView = 'dashboard';
 let isLoading = false;
 let lastSnapshot = null;
+let uiReady = false;
 
-async function init() {
+function init() {
+  if (uiReady) return;
+  uiReady = true;
+
+  setupNavigation();
+  setupMobileMenu();
+  setupSearch();
+  setupControls();
+  setupAI();
+  setupMarketControls();
+
+  if (location.hash) showView(location.hash.slice(1));
+
+  loadMarketData();
+}
+
+async function loadMarketData() {
+  if (isLoading) return;
+  isLoading = true;
   updateStatus('Loading market data...');
   showRetry(false);
   try {
@@ -35,7 +54,7 @@ async function init() {
         });
         recordObservation(id, real.unit_price, real.listings, 'search');
       }
-      await new Promise(r => setTimeout(r, 150));
+      await new Promise(r => setTimeout(r, 100));
     }
     expensiveItems.sort((a, b) => b.lowest_unit_price - a.lowest_unit_price);
 
@@ -43,18 +62,17 @@ async function init() {
     updateStatus(`${expensiveItems.length} expensive · ${marketItems.length} sweep · ${complete}`);
     renderDashboard();
     renderBalance();
+    if (currentView === 'market') renderMarket();
+    if (currentView === 'portfolio') renderPortfolio();
   } catch (e) {
     console.error(e);
     updateStatus('Failed to load data');
     showRetry(true);
-    document.getElementById('dashboard-stats').innerHTML = `<div class="error-msg">Could not load market data. ${e.message || ''} <button onclick="init()">Retry</button></div>`;
+    const stats = document.getElementById('dashboard-stats');
+    if (stats) stats.innerHTML = `<div class="error-msg">Could not load market data. ${e.message || ''} <button onclick="loadMarketData()">Retry</button></div>`;
+  } finally {
+    isLoading = false;
   }
-  setupNavigation();
-  setupMobileMenu();
-  setupSearch();
-  setupControls();
-  setupAI();
-  if (location.hash) showView(location.hash.slice(1));
 }
 
 function updateStatus(msg) {
@@ -75,7 +93,7 @@ function setupNavigation() {
       closeMobileMenu();
     });
   });
-  document.getElementById('retry-btn')?.addEventListener('click', init);
+  document.getElementById('retry-btn')?.addEventListener('click', loadMarketData);
 }
 
 function showView(view) {
@@ -136,6 +154,12 @@ function setupSearch() {
   });
 }
 
+function setupMarketControls() {
+  document.getElementById('sort-by')?.addEventListener('change', renderMarket);
+  document.getElementById('price-bracket')?.addEventListener('change', renderMarket);
+  document.getElementById('market-search')?.addEventListener('input', renderMarket);
+}
+
 function renderDashboard() {
   const coverage = lastSnapshot || { pages: '?', complete: false, itemCount: marketItems.length };
   const localObs = loadLocalObservations();
@@ -165,7 +189,8 @@ function renderDashboard() {
     }
   }
 
-  document.getElementById('dashboard-stats').innerHTML = `
+  const stats = document.getElementById('dashboard-stats');
+  if (stats) stats.innerHTML = `
     <div class="stat-card"><h3>Expensive Tracked</h3><div class="value">${expensiveItems.length}</div></div>
     <div class="stat-card"><h3>Opportunities</h3><div class="value">${candidates.length}</div></div>
     <div class="stat-card"><h3>Portfolio Alerts</h3><div class="value">${portfolioAlerts.length}</div></div>
@@ -251,12 +276,14 @@ function renderMarket() {
       <p style="font-size:0.85rem;color:var(--text-muted);margin:6px 0">Prices below come from individual item searches, not the incomplete overview sweep. ${expensiveItems.length} items loaded.</p>`;
   }
 
+  const table = document.getElementById('market-table');
+  if (!table) return;
   if (!list.length) {
-    document.getElementById('market-table').innerHTML = '<p style="padding:16px;color:var(--text-muted)">No expensive items match the current filters. Try searching any item ID in the top bar for a real-time lookup.</p>';
+    table.innerHTML = '<p style="padding:16px;color:var(--text-muted)">No expensive items match the current filters. Try searching any item ID in the top bar for a real-time lookup.</p>';
     return;
   }
 
-  document.getElementById('market-table').innerHTML = `
+  table.innerHTML = `
     <table>
       <thead><tr><th>Item</th><th>Lowest Unit Price</th><th>Listings</th><th>Source</th></tr></thead>
       <tbody>
@@ -269,13 +296,11 @@ function renderMarket() {
       </tbody>
     </table>`;
 }
-document.getElementById('sort-by')?.addEventListener('change', renderMarket);
-document.getElementById('price-bracket')?.addEventListener('change', renderMarket);
-document.getElementById('market-search')?.addEventListener('input', renderMarket);
 
 async function showItem(id) {
   showView('item');
   const details = document.getElementById('item-details');
+  if (!details) return;
   details.innerHTML = '<p>Loading real search price...</p>';
   try {
     const overview = marketItems.find(i => i.item === id) || {};
@@ -344,12 +369,14 @@ function toggleWatch(id) {
 function renderPortfolio() {
   const holdings = getHoldings();
   const { total, unrealized } = calculatePortfolioValue(holdings, marketItems);
-  document.getElementById('portfolio-summary').innerHTML = `
+  const summary = document.getElementById('portfolio-summary');
+  if (summary) summary.innerHTML = `
     <div class="stat-card"><h3>Portfolio Value</h3><div class="value">${formatPrice(total)}</div></div>
     <div class="stat-card"><h3>Unrealized P/L</h3><div class="value" style="color:${unrealized >= 0 ? 'var(--success)' : 'var(--danger)'}">${formatPrice(unrealized)}</div></div>
     <div class="stat-card"><h3>Balance</h3><div class="value">${formatPrice(appData.balance)}</div></div>
   `;
   const grid = document.getElementById('collection-grid');
+  if (!grid) return;
   const entries = Object.entries(holdings);
   grid.innerHTML = entries.length ? entries.map(([item, h]) => {
     const ei = expensiveItems.find(i => i.item === item) || marketItems.find(i => i.item === item);
@@ -366,7 +393,8 @@ function renderPortfolio() {
   }).join('') : '<p style="color:var(--text-muted)">No holdings yet. Record a purchase.</p>';
 
   const txs = getTransactions().slice(-15).reverse();
-  document.getElementById('transaction-history').innerHTML = txs.length ? 
+  const txEl = document.getElementById('transaction-history');
+  if (txEl) txEl.innerHTML = txs.length ?
     '<h3 style="margin:16px 0 8px">Recent Transactions</h3>' + txs.map(t =>
       `<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:0.9rem">
         ${new Date(t.ts).toLocaleString()} · ${t.type.toUpperCase()} ${t.qty} ${formatItemName(t.item)} @ ${formatPrice(t.price)}
@@ -375,14 +403,16 @@ function renderPortfolio() {
 }
 function renderBalance() {
   const bal = formatPrice(appData.balance);
-  document.getElementById('balance-display').textContent = `Balance: ${bal}`;
+  const bd = document.getElementById('balance-display');
+  if (bd) bd.textContent = `Balance: ${bal}`;
   const mb = document.getElementById('mobile-balance');
   if (mb) mb.textContent = bal;
 }
 
 function renderPlanner() {
   const items = [...expensiveItems, ...marketItems.slice(0, 40)];
-  document.getElementById('planner-form').innerHTML = `
+  const form = document.getElementById('planner-form');
+  if (form) form.innerHTML = `
     <h3>New Plan</h3>
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
       <select id="plan-item" style="flex:1;min-width:160px">${items.map(i => `<option value="${i.item}">${formatItemName(i.item)}</option>`).join('')}</select>
@@ -393,7 +423,8 @@ function renderPlanner() {
     </div>
   `;
   const plans = getPlans();
-  document.getElementById('active-plans').innerHTML = plans.length ? plans.map(p => {
+  const active = document.getElementById('active-plans');
+  if (active) active.innerHTML = plans.length ? plans.map(p => {
     const end = p.created + p.days * 86400000;
     const leftMs = Math.max(0, end - Date.now());
     const daysLeft = Math.ceil(leftMs / 86400000);
@@ -424,7 +455,9 @@ function deletePlan(id) {
 
 function renderWatchlist() {
   const wl = getWatchlist();
-  document.getElementById('watchlist-items').innerHTML = wl.length ? wl.map(item => {
+  const el = document.getElementById('watchlist-items');
+  if (!el) return;
+  el.innerHTML = wl.length ? wl.map(item => {
     const ei = expensiveItems.find(i => i.item === item) || marketItems.find(i => i.item === item);
     return `<div class="panel" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
       <div><strong>${formatItemName(item)}</strong><br><span style="color:var(--text-muted)">${ei ? formatPrice(ei.lowest_unit_price) + ' · ' + ei.listings + ' listings' : 'No current data — open to search'}</span></div>
@@ -433,12 +466,14 @@ function renderWatchlist() {
         <button class="danger" onclick="removeFromWatchlist('${item}'); renderWatchlist();">Remove</button>
       </div>
     </div>`;
-  }).join('') : '<p style="color:var(--text-muted)">Watchlist is empty. Add items from their research pages. Watchlisted items are tracked locally and eligible for future priority.</p>';
+  }).join('') : '<p style="color:var(--text-muted)">Watchlist is empty. Add items from their research pages.</p>';
 }
 
 function renderJournal() {
   const entries = getJournal().slice().reverse();
-  document.getElementById('journal-entries').innerHTML = entries.length ? entries.map((j, idx) => {
+  const el = document.getElementById('journal-entries');
+  if (!el) return;
+  el.innerHTML = entries.length ? entries.map((j, idx) => {
     const realIndex = getJournal().length - 1 - idx;
     return `
     <div class="panel" style="margin-bottom:8px">
@@ -467,6 +502,7 @@ function sendAI() {
   const q = input?.value.trim();
   if (!q) return;
   const chat = document.getElementById('ai-chat');
+  if (!chat) return;
   chat.innerHTML += `<div class="ai-message ai-user">${escapeHtml(q)}</div>`;
   const context = { topItem: expensiveItems[0] ? formatItemName(expensiveItems[0].item) : null };
   const reply = getAIResponse(q, context);
@@ -475,14 +511,16 @@ function sendAI() {
   input.value = '';
 }
 function renderAISuggestions() {
-  document.getElementById('suggested-questions').innerHTML = suggested.map(s =>
+  const el = document.getElementById('suggested-questions');
+  if (el) el.innerHTML = suggested.map(s =>
     `<button onclick="document.getElementById('ai-query').value='${s.replace(/'/g, "\\'")}'; sendAI();">${s}</button>`
   ).join('');
 }
 
 function renderCompare() {
   const opts = [...expensiveItems, ...marketItems.slice(0, 30)].map(i => `<option value="${i.item}">${formatItemName(i.item)}</option>`).join('');
-  document.getElementById('compare-selectors').innerHTML = `
+  const sel = document.getElementById('compare-selectors');
+  if (sel) sel.innerHTML = `
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <select id="cmp1" style="flex:1;min-width:140px">${opts}</select>
       <select id="cmp2" style="flex:1;min-width:140px">${opts}</select>
@@ -493,8 +531,9 @@ function renderCompare() {
 function doCompare() {
   const a = expensiveItems.find(i => i.item === document.getElementById('cmp1')?.value) || marketItems.find(i => i.item === document.getElementById('cmp1')?.value);
   const b = expensiveItems.find(i => i.item === document.getElementById('cmp2')?.value) || marketItems.find(i => i.item === document.getElementById('cmp2')?.value);
-  if (!a || !b) return;
-  document.getElementById('compare-results').innerHTML = `
+  const res = document.getElementById('compare-results');
+  if (!a || !b || !res) return;
+  res.innerHTML = `
     <div class="panels" style="margin-top:12px">
       <div class="panel"><h3>${formatItemName(a.item)}</h3>Price: ${formatPrice(a.lowest_unit_price)}<br>Listings: ${a.listings}</div>
       <div class="panel"><h3>${formatItemName(b.item)}</h3>Price: ${formatPrice(b.lowest_unit_price)}<br>Listings: ${b.listings}</div>
@@ -568,6 +607,7 @@ window.sendAI = sendAI;
 window.renderAlerts = renderAlerts;
 window.markAlertsRead = markAlertsRead;
 window.clearAlerts = clearAlerts;
+window.loadMarketData = loadMarketData;
 window.init = init;
 
 document.addEventListener('DOMContentLoaded', init);
