@@ -2,6 +2,7 @@
 let marketItems = [];
 let currentView = 'dashboard';
 let isLoading = false;
+let lastSnapshot = null; // { at, pages, complete, itemCount }
 
 // ===== INIT =====
 async function init() {
@@ -9,11 +10,17 @@ async function init() {
   showRetry(false);
   try {
     const ah = await getAHItems();
+    lastSnapshot = {
+      at: ah.snapshot?.at || Date.now(),
+      pages: ah.snapshot?.pages || 0,
+      complete: !!ah.snapshot?.complete,
+      itemCount: (ah.items || []).length
+    };
     marketItems = (ah.items || []).filter(i => i.lowest_unit_price > 0);
     marketItems.sort((a, b) => (b.lowest_unit_price * (b.total_count || 0)) - (a.lowest_unit_price * (a.total_count || 0)));
-    const complete = ah.snapshot?.complete ? 'Complete' : 'Partial';
-    const time = ah.snapshot?.at ? new Date(ah.snapshot.at).toLocaleTimeString() : 'now';
-    updateStatus(`${marketItems.length} items · ${time} · ${complete}`);
+    const complete = lastSnapshot.complete ? 'Complete' : 'Partial sweep';
+    const time = new Date(lastSnapshot.at).toLocaleTimeString();
+    updateStatus(`${marketItems.length} items · ${lastSnapshot.pages} pages · ${complete}`);
     renderDashboard();
     renderBalance();
   } catch (e) {
@@ -94,12 +101,16 @@ function setupSearch() {
     const q = input.value.trim().toLowerCase();
     if (q.length < 2) { results.style.display = 'none'; return; }
     const matches = marketItems.filter(i => i.item.includes(q) || formatItemName(i.item).toLowerCase().includes(q)).slice(0, 8);
-    if (!matches.length) { results.style.display = 'none'; return; }
-    results.innerHTML = matches.map(i => `<div data-item="${i.item}">${formatItemName(i.item)} — ${formatPrice(i.lowest_unit_price)}</div>`).join('');
+    let html = matches.map(i => `<div data-item="${i.item}">${formatItemName(i.item)} — ${formatPrice(i.lowest_unit_price)} (sweep)</div>`).join('');
+    if (!matches.find(i => i.item === q) && /^[a-z0-9_]+$/.test(q)) {
+      html += `<div data-item="${q}" style="border-top:1px solid var(--border);font-style:italic">Search real price for "${q}" (not in sweep)</div>`;
+    }
+    if (!html) { results.style.display = 'none'; return; }
+    results.innerHTML = html;
     results.style.display = 'block';
   });
   results?.addEventListener('click', e => {
-    const item = e.target.dataset.item;
+    const item = e.target.dataset.item || e.target.closest('[data-item]')?.dataset.item;
     if (item) { showItem(item); input.value = ''; results.style.display = 'none'; }
   });
   document.addEventListener('click', e => {
@@ -110,35 +121,35 @@ function setupSearch() {
 // ===== DASHBOARD =====
 function renderDashboard() {
   const byPrice = [...marketItems].sort((a, b) => b.lowest_unit_price - a.lowest_unit_price);
-  const highValue = byPrice.filter(i => i.lowest_unit_price >= 100000);
   const topExpensive = byPrice.slice(0, 8);
   const totalValue = marketItems.reduce((s, i) => s + (i.lowest_unit_price * (i.total_count || 0)), 0);
   const mostExpensive = byPrice[0];
+  const coverage = lastSnapshot || { pages: '?', complete: false, itemCount: marketItems.length };
 
   document.getElementById('dashboard-stats').innerHTML = `
-    <div class="stat-card"><h3>Tracked Items</h3><div class="value">${marketItems.length}</div></div>
-    <div class="stat-card"><h3>Est. Market Value</h3><div class="value">${formatPrice(totalValue)}</div></div>
-    <div class="stat-card"><h3>Most Expensive</h3><div class="value">${mostExpensive ? formatPrice(mostExpensive.lowest_unit_price) : '--'}</div></div>
-    <div class="stat-card"><h3>$100K+ Items</h3><div class="value">${highValue.length}</div></div>
+    <div class="stat-card"><h3>Items in Sweep</h3><div class="value">${marketItems.length}</div></div>
+    <div class="stat-card"><h3>Est. Sweep Value</h3><div class="value">${formatPrice(totalValue)}</div></div>
+    <div class="stat-card"><h3>Highest in Sweep</h3><div class="value">${mostExpensive ? formatPrice(mostExpensive.lowest_unit_price) : '--'}</div></div>
+    <div class="stat-card"><h3>Coverage</h3><div class="value">${coverage.pages || '?'} pages</div></div>
   `;
 
-  document.getElementById('top-value').innerHTML = '<h3>Highest Asking Prices</h3>' + topExpensive.slice(0, 6).map(i =>
+  document.getElementById('top-value').innerHTML = '<h3>Highest in Partial Sweep</h3><p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:6px">Cheapest-first sweep only. Expensive-only items may be missing.</p>' + topExpensive.slice(0, 6).map(i =>
     `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${i.item}')">${formatItemName(i.item)}: <strong>${formatPrice(i.lowest_unit_price)}</strong> (${i.listings} listings)</div>`
   ).join('');
 
   const hvPanel = document.getElementById('high-value');
   if (hvPanel) {
-    if (highValue.length) {
-      hvPanel.innerHTML = '<h3>High-Value Investments ($100K+)</h3>' + highValue.slice(0, 5).map(i =>
-        `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${i.item}')">${formatItemName(i.item)}: <strong>${formatPrice(i.lowest_unit_price)}</strong> · ${i.listings} listings</div>`
-      ).join('');
-    } else {
-      hvPanel.innerHTML = '<h3>High-Value Investments ($100K+)</h3><p style="color:var(--text-muted);font-size:0.9rem">No items currently listed at $100,000 or more per unit in the latest snapshot. Highest asking price is ' + (mostExpensive ? formatPrice(mostExpensive.lowest_unit_price) : 'N/A') + '.</p>';
-    }
+    hvPanel.innerHTML = `<h3>Data Coverage</h3>
+      <p style="font-size:0.9rem;color:var(--text-muted);margin:6px 0">
+        Sweep inspected <strong>${coverage.pages || '?'} pages</strong> · <strong>${coverage.itemCount} unique items</strong><br>
+        Snapshot complete: <strong>${coverage.complete ? 'Yes' : 'No'}</strong>
+      </p>
+      <p style="font-size:0.85rem;color:var(--warning)">The overview is a cheapest-first partial sweep. Items that only have expensive listings (e.g. netherite, elytra) are missing until you open their research page, which performs a real search.</p>
+      <p style="font-size:0.85rem;margin-top:8px">Search any item ID in the bar above to get its real lowest asking price.</p>`;
   }
 
   const mostListed = [...marketItems].sort((a, b) => b.listings - a.listings).slice(0, 5);
-  document.getElementById('most-listed').innerHTML = '<h3>Most Listed</h3>' + mostListed.map(i =>
+  document.getElementById('most-listed').innerHTML = '<h3>Most Listed (in sweep)</h3>' + mostListed.map(i =>
     `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${i.item}')">${formatItemName(i.item)}: ${i.listings} listings · ${formatPrice(i.lowest_unit_price)}</div>`
   ).join('');
 }
@@ -161,21 +172,13 @@ function renderMarket() {
 
   const hvSection = document.getElementById('high-value-section');
   if (hvSection) {
-    const expensive = marketItems.filter(i => i.lowest_unit_price >= 100000).sort((a, b) => b.lowest_unit_price - a.lowest_unit_price);
+    const coverage = lastSnapshot || {};
     hvSection.style.display = 'block';
-    if (expensive.length) {
-      hvSection.innerHTML = '<h3>High-Value Investments ($100K+)</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px">' +
-        expensive.slice(0, 6).map(i =>
-          `<div style="padding:8px;background:var(--panel-hover);border-radius:6px;cursor:pointer" onclick="showItem('${i.item}')">
-            <strong>${formatItemName(i.item)}</strong><br>
-            Lowest: ${formatPrice(i.lowest_unit_price)}<br>
-            Listings: ${i.listings}
-          </div>`
-        ).join('') + '</div>';
-    } else {
-      const maxPrice = marketItems.length ? Math.max(...marketItems.map(i => i.lowest_unit_price)) : 0;
-      hvSection.innerHTML = `<h3>High-Value Investments ($100K+)</h3><p style="color:var(--text-muted);margin-top:6px">No items currently meet the $100,000+ threshold in the latest Auction House snapshot. Highest unit asking price is ${formatPrice(maxPrice)}.</p>`;
-    }
+    hvSection.innerHTML = `<h3>Data Coverage</h3>
+      <p style="font-size:0.9rem;color:var(--text-muted);margin:6px 0">
+        Partial cheapest-first sweep: <strong>${coverage.pages || '?'} pages</strong> · <strong>${coverage.itemCount || marketItems.length} unique items</strong> · Complete: <strong>${coverage.complete ? 'Yes' : 'No'}</strong>
+      </p>
+      <p style="font-size:0.85rem;color:var(--warning)">Expensive-only items (netherite, elytra, etc.) are missing from this list. Open any item's research page or search its ID to get the real lowest asking price from a dedicated search.</p>`;
   }
 
   if (!top100.length) {
@@ -205,33 +208,54 @@ document.getElementById('market-search')?.addEventListener('input', renderMarket
 async function showItem(id) {
   showView('item');
   const details = document.getElementById('item-details');
-  details.innerHTML = '<p>Loading item...</p>';
+  details.innerHTML = '<p>Loading real search price...</p>';
   try {
-    const item = marketItems.find(i => i.item === id) || {};
+    const overview = marketItems.find(i => i.item === id) || {};
+    const searchData = await getItemListings(id).catch(() => null);
     const hist = await getHistory(id, 'ah', 24).catch(() => ({ points: [] }));
-    const analysis = analyzeItem(item, hist);
+
+    let realLowest = null;
+    let searchSource = 'unavailable';
+    let searchComplete = false;
+    let listingCount = overview.listings || 0;
+
+    if (searchData && searchData.listings && searchData.listings.length) {
+      realLowest = searchData.listings[0].unit_price;
+      searchSource = searchData.snapshot?.source || 'search';
+      searchComplete = !!searchData.snapshot?.complete;
+      listingCount = searchData.listings.length;
+    } else if (overview.lowest_unit_price) {
+      realLowest = overview.lowest_unit_price;
+      searchSource = 'sweep-only';
+    }
+
+    const analysis = analyzeItem({ ...overview, lowest_unit_price: realLowest || overview.lowest_unit_price }, hist);
     const inWatch = getWatchlist().includes(id);
 
     details.innerHTML = `
       <h1>${formatItemName(id)}</h1>
-      <p style="color:var(--text-muted);margin-bottom:12px">ID: ${id} ${item.priced_at ? '· Search-priced' : ''}</p>
+      <p style="color:var(--text-muted);margin-bottom:12px">ID: ${id} · Source: <strong>${searchSource}</strong> ${searchComplete ? '(complete search)' : ''}</p>
       <div class="stats-grid">
-        <div class="stat-card"><h3>Lowest Listing (asking)</h3><div class="value">${formatPrice(item.lowest_unit_price)}</div></div>
-        <div class="stat-card"><h3>Listings</h3><div class="value">${item.listings || 0}</div></div>
-        <div class="stat-card"><h3>Total Count</h3><div class="value">${item.total_count || 0}</div></div>
+        <div class="stat-card"><h3>Lowest Asking Price</h3><div class="value">${realLowest != null ? formatPrice(realLowest) : 'N/A'}</div></div>
+        <div class="stat-card"><h3>Listings Returned</h3><div class="value">${listingCount}</div></div>
+        <div class="stat-card"><h3>In Overview Sweep?</h3><div class="value">${overview.item ? 'Yes' : 'No'}</div></div>
         <div class="stat-card"><h3>Risk</h3><div class="value">${analysis.scores.risk ?? 'N/A'}</div></div>
         <div class="stat-card"><h3>Stability</h3><div class="value">${analysis.scores.stability ?? 'N/A'}</div></div>
       </div>
+      ${overview.item && realLowest && overview.lowest_unit_price && Math.abs(realLowest - overview.lowest_unit_price) > 1 ?
+        `<div class="panel" style="margin:8px 0;border-color:var(--warning)"><strong>Note:</strong> Overview sweep showed ${formatPrice(overview.lowest_unit_price)}; real search shows ${formatPrice(realLowest)}.</div>` : ''}
       <div class="panel" style="margin:12px 0">
         <h3>Recommendation: ${analysis.recommendation}</h3>
-        <ul style="margin:8px 0 0 18px;color:var(--text-muted)">${analysis.reasons.map(r => `<li>${r}</li>`).join('')}</ul>
+        <ul style="margin:8px 0 0 18px;color:var(--text-muted)">${analysis.reasons.map(r => `<li>${r}</li>`).join('') || '<li>Insufficient data for a recommendation.</li>'}</ul>
       </div>
       <canvas id="item-chart" style="width:100%;max-width:700px;height:180px;background:var(--panel);border-radius:8px;margin:12px 0"></canvas>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
         <button onclick="toggleWatch('${id}')">${inWatch ? 'Remove from Watchlist' : 'Add to Watchlist'}</button>
         <button onclick="showView('planner')">Plan Investment</button>
       </div>
-      <p style="font-size:0.8rem;color:var(--text-muted);margin-top:12px">Current values are Auction House <strong>asking prices</strong>. Chart shows historical snapshot prices (max 24h without key). Insufficient history is shown as-is — no recommendations are invented.</p>
+      <p style="font-size:0.8rem;color:var(--text-muted);margin-top:12px">
+        Real lowest price comes from a dedicated item search (max 45 results). Overview prices come from a cheapest-first partial sweep that can miss expensive listings. Chart uses historical snapshot prices only.
+      </p>
     `;
     setTimeout(() => {
       const canvas = document.getElementById('item-chart');
