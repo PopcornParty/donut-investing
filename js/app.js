@@ -1,5 +1,6 @@
 // app.js - Main application logic (complete)
 let marketItems = [];
+let expensiveItems = [];
 let currentView = 'dashboard';
 let isLoading = false;
 let lastSnapshot = null;
@@ -17,8 +18,29 @@ async function init() {
     };
     marketItems = (ah.items || []).filter(i => i.lowest_unit_price > 0);
     marketItems.sort((a, b) => (b.lowest_unit_price * (b.total_count || 0)) - (a.lowest_unit_price * (a.total_count || 0)));
+
+    updateStatus('Fetching expensive item prices...');
+    expensiveItems = [];
+    for (const id of PRIORITY_ITEMS) {
+      const real = await getRealPrice(id);
+      if (real && real.unit_price) {
+        expensiveItems.push({
+          item: id,
+          lowest_unit_price: real.unit_price,
+          total_price: real.total_price,
+          listings: real.listings,
+          total_count: real.count || 1,
+          source: real.source,
+          at: real.at
+        });
+        recordObservation(id, real.unit_price, real.listings, 'search');
+      }
+      await new Promise(r => setTimeout(r, 150));
+    }
+    expensiveItems.sort((a, b) => b.lowest_unit_price - a.lowest_unit_price);
+
     const complete = lastSnapshot.complete ? 'Complete' : 'Partial sweep';
-    updateStatus(`${marketItems.length} items · ${lastSnapshot.pages} pages · ${complete}`);
+    updateStatus(`${expensiveItems.length} expensive · ${marketItems.length} sweep · ${complete}`);
     renderDashboard();
     renderBalance();
   } catch (e) {
@@ -96,10 +118,10 @@ function setupSearch() {
   input?.addEventListener('input', () => {
     const q = input.value.trim().toLowerCase();
     if (q.length < 2) { results.style.display = 'none'; return; }
-    const matches = marketItems.filter(i => i.item.includes(q) || formatItemName(i.item).toLowerCase().includes(q)).slice(0, 8);
-    let html = matches.map(i => `<div data-item="${i.item}">${formatItemName(i.item)} — ${formatPrice(i.lowest_unit_price)} (sweep)</div>`).join('');
+    const matches = [...expensiveItems, ...marketItems].filter(i => i.item.includes(q) || formatItemName(i.item).toLowerCase().includes(q)).slice(0, 8);
+    let html = matches.map(i => `<div data-item="${i.item}">${formatItemName(i.item)} — ${formatPrice(i.lowest_unit_price)} ${expensiveItems.find(e => e.item === i.item) ? '(real)' : '(sweep)'}</div>`).join('');
     if (!matches.find(i => i.item === q) && /^[a-z0-9_]+$/.test(q)) {
-      html += `<div data-item="${q}" style="border-top:1px solid var(--border);font-style:italic">Search real price for "${q}" (not in sweep)</div>`;
+      html += `<div data-item="${q}" style="border-top:1px solid var(--border);font-style:italic">Search real price for "${q}"</div>`;
     }
     if (!html) { results.style.display = 'none'; return; }
     results.innerHTML = html;
@@ -120,25 +142,22 @@ function renderDashboard() {
   const holdings = getHoldings();
   const watchlist = getWatchlist();
 
-  marketItems.slice(0, 50).forEach(i => recordObservation(i.item, i.lowest_unit_price, i.listings, 'sweep'));
-
   const candidates = [];
-  for (const item of Object.keys(localObs)) {
-    if (localObs[item].length < 2) continue;
-    const m = marketItems.find(i => i.item === item);
-    if (!m) continue;
-    const changes = computeChanges(localObs[item], m.lowest_unit_price);
-    const opp = analyzeOpportunity(item, m.lowest_unit_price, changes, m.listings, m.total_count);
+  for (const ei of expensiveItems) {
+    const pts = localObs[ei.item] || [];
+    if (pts.length < 2) continue;
+    const changes = computeChanges(pts, ei.lowest_unit_price);
+    const opp = analyzeOpportunity(ei.item, ei.lowest_unit_price, changes, ei.listings, ei.total_count);
     if (opp.recommendation === 'BUY CANDIDATE' || opp.recommendation === 'STRONG BUY CANDIDATE' || opp.recommendation === 'WATCH') {
-      candidates.push({ item, price: m.lowest_unit_price, opp, changes });
+      candidates.push({ item: ei.item, price: ei.lowest_unit_price, opp, changes });
     }
   }
   candidates.sort((a, b) => (b.opp.scores.undervalue || 0) - (a.opp.scores.undervalue || 0));
 
   const portfolioAlerts = [];
   for (const [item, h] of Object.entries(holdings)) {
-    const m = marketItems.find(i => i.item === item);
-    const current = m ? m.lowest_unit_price : null;
+    const ei = expensiveItems.find(i => i.item === item) || marketItems.find(i => i.item === item);
+    const current = ei ? ei.lowest_unit_price : null;
     const analysis = analyzeHolding(item, h, current, null);
     if (analysis.alert) {
       portfolioAlerts.push(analysis);
@@ -147,21 +166,25 @@ function renderDashboard() {
   }
 
   document.getElementById('dashboard-stats').innerHTML = `
+    <div class="stat-card"><h3>Expensive Tracked</h3><div class="value">${expensiveItems.length}</div></div>
     <div class="stat-card"><h3>Opportunities</h3><div class="value">${candidates.length}</div></div>
     <div class="stat-card"><h3>Portfolio Alerts</h3><div class="value">${portfolioAlerts.length}</div></div>
     <div class="stat-card"><h3>Watchlist</h3><div class="value">${watchlist.length}</div></div>
-    <div class="stat-card"><h3>Sweep Items</h3><div class="value">${marketItems.length}</div></div>
   `;
 
   const oppPanel = document.getElementById('opportunities');
   if (oppPanel) {
-    oppPanel.innerHTML = '<h3>Potential Opportunities</h3>' +
-      (candidates.length ? candidates.slice(0, 6).map(c =>
-        `<div style="padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer" onclick="showItem('${c.item}')">
-          <strong>${formatItemName(c.item)}</strong> · ${formatPrice(c.price)}<br>
-          <span style="font-size:0.85rem;color:var(--text-muted)">${c.opp.recommendation} · ${c.opp.reasons[0] || ''}</span>
+    const topExp = expensiveItems.slice(0, 6);
+    oppPanel.innerHTML = '<h3>Expensive Items (Real Prices)</h3>' +
+      (topExp.length ? topExp.map(e =>
+        `<div style="padding:6px 0;border-bottom:1px solid var(--border);cursor:pointer" onclick="showItem('${e.item}')">
+          <strong>${formatItemName(e.item)}</strong> · ${formatPrice(e.lowest_unit_price)}<br>
+          <span style="font-size:0.85rem;color:var(--text-muted)">${e.listings} listings · ${e.source}</span>
         </div>`
-      ).join('') : '<p style="color:var(--text-muted);font-size:0.9rem">No opportunities detected yet. History builds as you use the site and as scheduled snapshots accumulate.</p>');
+      ).join('') : '<p style="color:var(--text-muted)">Loading expensive item prices...</p>') +
+      (candidates.length ? '<h3 style="margin-top:12px">Potential Opportunities</h3>' + candidates.slice(0, 4).map(c =>
+        `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${c.item}')"><strong>${formatItemName(c.item)}</strong> · ${c.opp.recommendation}</div>`
+      ).join('') : '');
   }
 
   const paPanel = document.getElementById('portfolio-alerts');
@@ -179,11 +202,11 @@ function renderDashboard() {
   if (covPanel) {
     covPanel.innerHTML = `<h3>Data Coverage</h3>
       <p style="font-size:0.9rem;color:var(--text-muted)">
-        Overview sweep: <strong>${coverage.pages || '?'} pages</strong> · <strong>${coverage.itemCount} items</strong> · Complete: <strong>${coverage.complete ? 'Yes' : 'No'}</strong><br>
-        Local observations: ${Object.keys(localObs).length} items.<br>
-        Scheduled snapshots collect priority items every 6 hours.
+        Expensive items via dedicated search: <strong>${expensiveItems.length}</strong><br>
+        Overview sweep (cheap items only): <strong>${coverage.itemCount}</strong> items · ${coverage.pages || '?'} pages · Complete: ${coverage.complete ? 'Yes' : 'No'}<br>
+        Local observations: ${Object.keys(localObs).length} items.
       </p>
-      <p style="font-size:0.85rem;color:var(--warning);margin-top:6px">Overview is a cheapest-first partial sweep. Expensive-only items need a dedicated search. Historical averages require accumulated observations — they are never invented.</p>`;
+      <p style="font-size:0.85rem;color:var(--warning);margin-top:6px">Expensive item prices come from dedicated searches, not the incomplete cheapest-first overview. Historical averages require accumulated observations.</p>`;
   }
 }
 
@@ -213,7 +236,7 @@ function renderMarket() {
   const minPrice = Number(document.getElementById('price-bracket')?.value || 0);
   const filter = (document.getElementById('market-search')?.value || '').toLowerCase();
 
-  let list = [...marketItems];
+  let list = [...expensiveItems];
   if (minPrice > 0) list = list.filter(i => i.lowest_unit_price >= minPrice);
   if (filter) list = list.filter(i => i.item.includes(filter) || formatItemName(i.item).toLowerCase().includes(filter));
 
@@ -221,34 +244,27 @@ function renderMarket() {
   else if (sortBy === 'listings') list.sort((a, b) => b.listings - a.listings);
   else list.sort((a, b) => (b.lowest_unit_price * (b.total_count || 0)) - (a.lowest_unit_price * (a.total_count || 0)));
 
-  const top100 = list.slice(0, 100);
-
   const hvSection = document.getElementById('high-value-section');
   if (hvSection) {
-    const coverage = lastSnapshot || {};
     hvSection.style.display = 'block';
-    hvSection.innerHTML = `<h3>Data Coverage</h3>
-      <p style="font-size:0.9rem;color:var(--text-muted);margin:6px 0">
-        Partial cheapest-first sweep: <strong>${coverage.pages || '?'} pages</strong> · <strong>${coverage.itemCount || marketItems.length} unique items</strong> · Complete: <strong>${coverage.complete ? 'Yes' : 'No'}</strong>
-      </p>
-      <p style="font-size:0.85rem;color:var(--warning)">Expensive-only items are missing from this list. Open any item's research page or search its ID for the real lowest asking price.</p>`;
+    hvSection.innerHTML = `<h3>Expensive Items (Dedicated Search)</h3>
+      <p style="font-size:0.85rem;color:var(--text-muted);margin:6px 0">Prices below come from individual item searches, not the incomplete overview sweep. ${expensiveItems.length} items loaded.</p>`;
   }
 
-  if (!top100.length) {
-    document.getElementById('market-table').innerHTML = '<p style="padding:16px;color:var(--text-muted)">No items match the current filters.</p>';
+  if (!list.length) {
+    document.getElementById('market-table').innerHTML = '<p style="padding:16px;color:var(--text-muted)">No expensive items match the current filters. Try searching any item ID in the top bar for a real-time lookup.</p>';
     return;
   }
 
   document.getElementById('market-table').innerHTML = `
     <table>
-      <thead><tr><th>Item</th><th>Lowest Price</th><th>Listings</th><th>Total</th><th>Est. Value</th></tr></thead>
+      <thead><tr><th>Item</th><th>Lowest Unit Price</th><th>Listings</th><th>Source</th></tr></thead>
       <tbody>
-        ${top100.map(i => `<tr onclick="showItem('${i.item}')">
+        ${list.map(i => `<tr onclick="showItem('${i.item}')">
           <td>${formatItemName(i.item)}</td>
           <td>${formatPrice(i.lowest_unit_price)}</td>
           <td>${i.listings}</td>
-          <td>${i.total_count || 0}</td>
-          <td>${formatPrice(i.lowest_unit_price * (i.total_count || 0))}</td>
+          <td>${i.source || 'search'}</td>
         </tr>`).join('')}
       </tbody>
     </table>`;
@@ -336,8 +352,8 @@ function renderPortfolio() {
   const grid = document.getElementById('collection-grid');
   const entries = Object.entries(holdings);
   grid.innerHTML = entries.length ? entries.map(([item, h]) => {
-    const m = marketItems.find(i => i.item === item);
-    const curr = m ? m.lowest_unit_price : h.avgPrice;
+    const ei = expensiveItems.find(i => i.item === item) || marketItems.find(i => i.item === item);
+    const curr = ei ? ei.lowest_unit_price : h.avgPrice;
     const pl = (curr - h.avgPrice) * h.quantity;
     const pct = h.avgPrice > 0 ? ((curr - h.avgPrice) / h.avgPrice) * 100 : 0;
     return `<div class="collection-tile" onclick="showItem('${item}')">
@@ -365,7 +381,7 @@ function renderBalance() {
 }
 
 function renderPlanner() {
-  const items = marketItems.slice(0, 60);
+  const items = [...expensiveItems, ...marketItems.slice(0, 40)];
   document.getElementById('planner-form').innerHTML = `
     <h3>New Plan</h3>
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
@@ -381,7 +397,7 @@ function renderPlanner() {
     const end = p.created + p.days * 86400000;
     const leftMs = Math.max(0, end - Date.now());
     const daysLeft = Math.ceil(leftMs / 86400000);
-    const item = marketItems.find(i => i.item === p.item);
+    const item = expensiveItems.find(i => i.item === p.item) || marketItems.find(i => i.item === p.item);
     const current = item ? item.lowest_unit_price : null;
     return `<div class="panel" style="margin-top:12px">
       <strong>${formatItemName(p.item)}</strong> · Target ${formatPrice(p.target)} · ${daysLeft}d left
@@ -409,15 +425,15 @@ function deletePlan(id) {
 function renderWatchlist() {
   const wl = getWatchlist();
   document.getElementById('watchlist-items').innerHTML = wl.length ? wl.map(item => {
-    const m = marketItems.find(i => i.item === item);
+    const ei = expensiveItems.find(i => i.item === item) || marketItems.find(i => i.item === item);
     return `<div class="panel" style="margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <div><strong>${formatItemName(item)}</strong><br><span style="color:var(--text-muted)">${m ? formatPrice(m.lowest_unit_price) + ' · ' + m.listings + ' listings' : 'No data'}</span></div>
+      <div><strong>${formatItemName(item)}</strong><br><span style="color:var(--text-muted)">${ei ? formatPrice(ei.lowest_unit_price) + ' · ' + ei.listings + ' listings' : 'No current data — open to search'}</span></div>
       <div>
         <button onclick="showItem('${item}')">View</button>
         <button class="danger" onclick="removeFromWatchlist('${item}'); renderWatchlist();">Remove</button>
       </div>
     </div>`;
-  }).join('') : '<p style="color:var(--text-muted)">Watchlist is empty. Add items from their research pages.</p>';
+  }).join('') : '<p style="color:var(--text-muted)">Watchlist is empty. Add items from their research pages. Watchlisted items are tracked locally and eligible for future priority.</p>';
 }
 
 function renderJournal() {
@@ -452,7 +468,7 @@ function sendAI() {
   if (!q) return;
   const chat = document.getElementById('ai-chat');
   chat.innerHTML += `<div class="ai-message ai-user">${escapeHtml(q)}</div>`;
-  const context = { topItem: marketItems[0] ? formatItemName(marketItems[0].item) : null };
+  const context = { topItem: expensiveItems[0] ? formatItemName(expensiveItems[0].item) : null };
   const reply = getAIResponse(q, context);
   chat.innerHTML += `<div class="ai-message ai-bot">${escapeHtml(reply)}</div>`;
   chat.scrollTop = chat.scrollHeight;
@@ -465,7 +481,7 @@ function renderAISuggestions() {
 }
 
 function renderCompare() {
-  const opts = marketItems.slice(0, 40).map(i => `<option value="${i.item}">${formatItemName(i.item)}</option>`).join('');
+  const opts = [...expensiveItems, ...marketItems.slice(0, 30)].map(i => `<option value="${i.item}">${formatItemName(i.item)}</option>`).join('');
   document.getElementById('compare-selectors').innerHTML = `
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
       <select id="cmp1" style="flex:1;min-width:140px">${opts}</select>
@@ -475,13 +491,13 @@ function renderCompare() {
   `;
 }
 function doCompare() {
-  const a = marketItems.find(i => i.item === document.getElementById('cmp1')?.value);
-  const b = marketItems.find(i => i.item === document.getElementById('cmp2')?.value);
+  const a = expensiveItems.find(i => i.item === document.getElementById('cmp1')?.value) || marketItems.find(i => i.item === document.getElementById('cmp1')?.value);
+  const b = expensiveItems.find(i => i.item === document.getElementById('cmp2')?.value) || marketItems.find(i => i.item === document.getElementById('cmp2')?.value);
   if (!a || !b) return;
   document.getElementById('compare-results').innerHTML = `
     <div class="panels" style="margin-top:12px">
-      <div class="panel"><h3>${formatItemName(a.item)}</h3>Price: ${formatPrice(a.lowest_unit_price)}<br>Listings: ${a.listings}<br>Total: ${a.total_count || 0}</div>
-      <div class="panel"><h3>${formatItemName(b.item)}</h3>Price: ${formatPrice(b.lowest_unit_price)}<br>Listings: ${b.listings}<br>Total: ${b.total_count || 0}</div>
+      <div class="panel"><h3>${formatItemName(a.item)}</h3>Price: ${formatPrice(a.lowest_unit_price)}<br>Listings: ${a.listings}</div>
+      <div class="panel"><h3>${formatItemName(b.item)}</h3>Price: ${formatPrice(b.lowest_unit_price)}<br>Listings: ${b.listings}</div>
     </div>`;
 }
 
@@ -539,7 +555,7 @@ function setupControls() {
 }
 
 function escapeHtml(str) {
-  return str.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  return str.replace(/[&<>"']/g, m => ({'&':'&','<':'<','>':'>','"':'"',"'":'&#39;'}[m]));
 }
 
 window.showItem = showItem;
