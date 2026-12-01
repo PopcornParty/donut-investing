@@ -109,40 +109,85 @@ function setupSearch() {
 
 // ===== DASHBOARD =====
 function renderDashboard() {
-  const top = marketItems.slice(0, 8);
+  const byPrice = [...marketItems].sort((a, b) => b.lowest_unit_price - a.lowest_unit_price);
+  const highValue = byPrice.filter(i => i.lowest_unit_price >= 100000);
+  const topExpensive = byPrice.slice(0, 8);
   const totalValue = marketItems.reduce((s, i) => s + (i.lowest_unit_price * (i.total_count || 0)), 0);
+  const mostExpensive = byPrice[0];
+
   document.getElementById('dashboard-stats').innerHTML = `
     <div class="stat-card"><h3>Tracked Items</h3><div class="value">${marketItems.length}</div></div>
     <div class="stat-card"><h3>Est. Market Value</h3><div class="value">${formatPrice(totalValue)}</div></div>
-    <div class="stat-card"><h3>Top Item</h3><div class="value">${top[0] ? formatItemName(top[0].item) : '--'}</div></div>
-    <div class="stat-card"><h3>Most Listed</h3><div class="value">${[...marketItems].sort((a,b)=>b.listings-a.listings)[0]?.listings || 0}</div></div>
+    <div class="stat-card"><h3>Most Expensive</h3><div class="value">${mostExpensive ? formatPrice(mostExpensive.lowest_unit_price) : '--'}</div></div>
+    <div class="stat-card"><h3>$100K+ Items</h3><div class="value">${highValue.length}</div></div>
   `;
-  document.getElementById('top-value').innerHTML = '<h3>Highest Value</h3>' + top.slice(0,5).map(i =>
-    `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${i.item}')">${formatItemName(i.item)}: <strong>${formatPrice(i.lowest_unit_price)}</strong> (${i.listings})</div>`
+
+  document.getElementById('top-value').innerHTML = '<h3>Highest Asking Prices</h3>' + topExpensive.slice(0, 6).map(i =>
+    `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${i.item}')">${formatItemName(i.item)}: <strong>${formatPrice(i.lowest_unit_price)}</strong> (${i.listings} listings)</div>`
   ).join('');
-  document.getElementById('movers').innerHTML = '<h3>Market Notes</h3><p style="color:var(--text-muted);font-size:0.9rem">Historical changes limited to available snapshots (max 24h without key). Prices shown are current Auction House asking prices.</p>';
-  const mostListed = [...marketItems].sort((a,b) => b.listings - a.listings).slice(0,5);
+
+  const hvPanel = document.getElementById('high-value');
+  if (hvPanel) {
+    if (highValue.length) {
+      hvPanel.innerHTML = '<h3>High-Value Investments ($100K+)</h3>' + highValue.slice(0, 5).map(i =>
+        `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${i.item}')">${formatItemName(i.item)}: <strong>${formatPrice(i.lowest_unit_price)}</strong> · ${i.listings} listings</div>`
+      ).join('');
+    } else {
+      hvPanel.innerHTML = '<h3>High-Value Investments ($100K+)</h3><p style="color:var(--text-muted);font-size:0.9rem">No items currently listed at $100,000 or more per unit in the latest snapshot. Highest asking price is ' + (mostExpensive ? formatPrice(mostExpensive.lowest_unit_price) : 'N/A') + '.</p>';
+    }
+  }
+
+  const mostListed = [...marketItems].sort((a, b) => b.listings - a.listings).slice(0, 5);
   document.getElementById('most-listed').innerHTML = '<h3>Most Listed</h3>' + mostListed.map(i =>
-    `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${i.item}')">${formatItemName(i.item)}: ${i.listings} listings</div>`
+    `<div style="padding:4px 0;cursor:pointer" onclick="showItem('${i.item}')">${formatItemName(i.item)}: ${i.listings} listings · ${formatPrice(i.lowest_unit_price)}</div>`
   ).join('');
 }
 
 // ===== MARKET =====
 function renderMarket() {
-  const sortBy = document.getElementById('sort-by')?.value || 'value';
+  const sortBy = document.getElementById('sort-by')?.value || 'price';
+  const minPrice = Number(document.getElementById('price-bracket')?.value || 0);
   const filter = (document.getElementById('market-search')?.value || '').toLowerCase();
+
   let list = [...marketItems];
+  if (minPrice > 0) list = list.filter(i => i.lowest_unit_price >= minPrice);
   if (filter) list = list.filter(i => i.item.includes(filter) || formatItemName(i.item).toLowerCase().includes(filter));
-  if (sortBy === 'price') list.sort((a,b) => b.lowest_unit_price - a.lowest_unit_price);
-  else if (sortBy === 'listings') list.sort((a,b) => b.listings - a.listings);
-  else list.sort((a,b) => (b.lowest_unit_price * (b.total_count||0)) - (a.lowest_unit_price * (a.total_count||0)));
-  list = list.slice(0, 100);
+
+  if (sortBy === 'price') list.sort((a, b) => b.lowest_unit_price - a.lowest_unit_price);
+  else if (sortBy === 'listings') list.sort((a, b) => b.listings - a.listings);
+  else list.sort((a, b) => (b.lowest_unit_price * (b.total_count || 0)) - (a.lowest_unit_price * (a.total_count || 0)));
+
+  const top100 = list.slice(0, 100);
+
+  const hvSection = document.getElementById('high-value-section');
+  if (hvSection) {
+    const expensive = marketItems.filter(i => i.lowest_unit_price >= 100000).sort((a, b) => b.lowest_unit_price - a.lowest_unit_price);
+    hvSection.style.display = 'block';
+    if (expensive.length) {
+      hvSection.innerHTML = '<h3>High-Value Investments ($100K+)</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px">' +
+        expensive.slice(0, 6).map(i =>
+          `<div style="padding:8px;background:var(--panel-hover);border-radius:6px;cursor:pointer" onclick="showItem('${i.item}')">
+            <strong>${formatItemName(i.item)}</strong><br>
+            Lowest: ${formatPrice(i.lowest_unit_price)}<br>
+            Listings: ${i.listings}
+          </div>`
+        ).join('') + '</div>';
+    } else {
+      const maxPrice = marketItems.length ? Math.max(...marketItems.map(i => i.lowest_unit_price)) : 0;
+      hvSection.innerHTML = `<h3>High-Value Investments ($100K+)</h3><p style="color:var(--text-muted);margin-top:6px">No items currently meet the $100,000+ threshold in the latest Auction House snapshot. Highest unit asking price is ${formatPrice(maxPrice)}.</p>`;
+    }
+  }
+
+  if (!top100.length) {
+    document.getElementById('market-table').innerHTML = '<p style="padding:16px;color:var(--text-muted)">No items match the current filters. Try a lower price bracket or clear the search.</p>';
+    return;
+  }
 
   document.getElementById('market-table').innerHTML = `
     <table>
-      <thead><tr><th>Item</th><th>Price</th><th>Listings</th><th>Total</th><th>Value</th></tr></thead>
+      <thead><tr><th>Item</th><th>Lowest Price</th><th>Listings</th><th>Total</th><th>Est. Value</th></tr></thead>
       <tbody>
-        ${list.map(i => `<tr onclick="showItem('${i.item}')">
+        ${top100.map(i => `<tr onclick="showItem('${i.item}')">
           <td>${formatItemName(i.item)}</td>
           <td>${formatPrice(i.lowest_unit_price)}</td>
           <td>${i.listings}</td>
@@ -153,6 +198,7 @@ function renderMarket() {
     </table>`;
 }
 document.getElementById('sort-by')?.addEventListener('change', renderMarket);
+document.getElementById('price-bracket')?.addEventListener('change', renderMarket);
 document.getElementById('market-search')?.addEventListener('input', renderMarket);
 
 // ===== ITEM PAGE =====
@@ -170,7 +216,7 @@ async function showItem(id) {
       <h1>${formatItemName(id)}</h1>
       <p style="color:var(--text-muted);margin-bottom:12px">ID: ${id} ${item.priced_at ? '· Search-priced' : ''}</p>
       <div class="stats-grid">
-        <div class="stat-card"><h3>Lowest Listing</h3><div class="value">${formatPrice(item.lowest_unit_price)}</div></div>
+        <div class="stat-card"><h3>Lowest Listing (asking)</h3><div class="value">${formatPrice(item.lowest_unit_price)}</div></div>
         <div class="stat-card"><h3>Listings</h3><div class="value">${item.listings || 0}</div></div>
         <div class="stat-card"><h3>Total Count</h3><div class="value">${item.total_count || 0}</div></div>
         <div class="stat-card"><h3>Risk</h3><div class="value">${analysis.scores.risk ?? 'N/A'}</div></div>
@@ -185,11 +231,11 @@ async function showItem(id) {
         <button onclick="toggleWatch('${id}')">${inWatch ? 'Remove from Watchlist' : 'Add to Watchlist'}</button>
         <button onclick="showView('planner')">Plan Investment</button>
       </div>
-      <p style="font-size:0.8rem;color:var(--text-muted);margin-top:12px">Asking prices from Auction House. History from snapshots (max 24h keyless). Not investment advice.</p>
+      <p style="font-size:0.8rem;color:var(--text-muted);margin-top:12px">Current values are Auction House <strong>asking prices</strong>. Chart shows historical snapshot prices (max 24h without key). Insufficient history is shown as-is — no recommendations are invented.</p>
     `;
     setTimeout(() => {
       const canvas = document.getElementById('item-chart');
-      if (canvas && hist.points) drawLineChart(canvas, hist.points, 'Lowest Asking Price');
+      if (canvas && hist.points) drawLineChart(canvas, hist.points, 'Historical Snapshot Price');
     }, 50);
   } catch (e) {
     details.innerHTML = `<div class="error-msg">Failed to load item. ${e.message}</div>`;
@@ -248,7 +294,7 @@ function renderPlanner() {
     <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">
       <select id="plan-item" style="flex:1;min-width:160px">${items.map(i => `<option value="${i.item}">${formatItemName(i.item)}</option>`).join('')}</select>
       <select id="plan-days"><option value="1">1 day</option><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select>
-      <input type="number" id="plan-target" placeholder="Target price" style="width:120px">
+      <input type="number" id="plan-target" placeholder="Target price ($)" style="width:140px">
       <textarea id="plan-reason" placeholder="Your reasoning" style="flex:1;min-width:200px;min-height:60px"></textarea>
       <button onclick="createPlan()">Create Plan</button>
     </div>
@@ -369,19 +415,19 @@ function doCompare() {
 // ===== CONTROLS =====
 function setupControls() {
   document.getElementById('set-balance')?.addEventListener('click', () => {
-    const v = prompt('Set your Donut SMP balance:');
+    const v = prompt('Set your Donut SMP balance ($):');
     if (v !== null) { updateBalance(v); renderBalance(); if (currentView === 'portfolio') renderPortfolio(); }
   });
   document.getElementById('add-purchase')?.addEventListener('click', () => {
     const item = prompt('Item ID (e.g. netherite_ingot):');
     const qty = prompt('Quantity:');
-    const price = prompt('Purchase price per item:');
+    const price = prompt('Purchase price per item ($):');
     if (item && qty && price) { addPurchase(item.trim(), qty, price); renderPortfolio(); renderBalance(); }
   });
   document.getElementById('add-sale')?.addEventListener('click', () => {
     const item = prompt('Item ID to sell:');
     const qty = prompt('Quantity:');
-    const price = prompt('Sale price per item:');
+    const price = prompt('Sale price per item ($):');
     if (item && qty && price) {
       if (addSale(item.trim(), qty, price)) { renderPortfolio(); renderBalance(); }
       else alert('Not enough quantity in holdings');
