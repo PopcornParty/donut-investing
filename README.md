@@ -8,6 +8,9 @@ Built with HTML, CSS, and vanilla JavaScript. No backend. Hosted on GitHub Pages
 
 - Live Auction House market data from https://api.donutapi.app
 - Top 100 most valuable items with sorting and filtering
+- Consistent $ currency formatting ($1,234 · $250K · $1.6M · $75.5B)
+- High-value focus: $100K+ / $500K+ / $1M+ / $10M+ / $100M+ filters
+- Dedicated High-Value Investments section (real API data only)
 - Item research pages with historical charts, statistics, risk/stability scores
 - Rule-based investment intelligence engine with explained recommendations
 - Investment planner with countdown and review periods
@@ -39,12 +42,12 @@ Client-side caching (5 minutes) respects rate limits.
 - Analysis is strictly rule-based; never predicts the future or perfect buy timing.
 - Portfolio valuation uses current lowest listing prices.
 - Price alerts are checked while the site is open.
+- High-value filters only show items that actually exist in the current snapshot.
 
-## Recent repairs (v1.1)
+## Recent updates (v1.2)
 
-- Fixed missing `app.js` that caused permanent "Loading..." state.
-- Proper mobile layout with hamburger menu and full-width content.
-- Compact desktop sidebar + multi-column dashboard.
-- All buttons and forms now functional.
-- Reliable loading / error / retry states.
-- Improved visual hierarchy and spacing.
+- Consistent $ currency formatting with smart abbreviations.
+- High-value item focus and price-bracket filters.
+- Dedicated High-Value Investments section.
+- Clear messaging when no items meet a threshold.
+- Explicit distinction between asking prices and historical snapshots.
