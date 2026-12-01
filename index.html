@@ -9,18 +9,17 @@
 </head>
 <body>
   <div id="app">
-    <!-- Mobile header -->
     <header class="mobile-header">
       <button class="hamburger" id="hamburger" aria-label="Menu">☰</button>
       <div class="logo">🍩 Donut Investing</div>
       <div class="mobile-balance" id="mobile-balance">--</div>
     </header>
 
-    <!-- Sidebar / Navigation -->
     <nav class="sidebar" id="sidebar">
       <div class="logo desktop-only">🍩 Donut Investing</div>
       <ul class="nav-links">
         <li><a href="#dashboard" data-view="dashboard" class="active">Dashboard</a></li>
+        <li><a href="#alerts" data-view="alerts">Alerts</a></li>
         <li><a href="#market" data-view="market">Market</a></li>
         <li><a href="#portfolio" data-view="portfolio">Portfolio</a></li>
         <li><a href="#planner" data-view="planner">Planner</a></li>
@@ -33,7 +32,6 @@
       <button class="retry-btn" id="retry-btn" style="display:none;">Retry Data</button>
     </nav>
 
-    <!-- Overlay for mobile menu -->
     <div class="overlay" id="overlay"></div>
 
     <main class="content">
@@ -45,18 +43,21 @@
         <div class="user-balance desktop-only" id="balance-display">Balance: --</div>
       </header>
 
-      <!-- Dashboard -->
       <section id="view-dashboard" class="view active">
-        <h1>Market Dashboard</h1>
+        <h1>Investment Dashboard</h1>
         <div class="stats-grid" id="dashboard-stats"></div>
         <div class="panels">
-          <div class="panel" id="top-value"></div>
-          <div class="panel" id="high-value"></div>
-          <div class="panel" id="most-listed"></div>
+          <div class="panel" id="opportunities"></div>
+          <div class="panel" id="portfolio-alerts"></div>
+          <div class="panel" id="coverage"></div>
         </div>
       </section>
 
-      <!-- Market -->
+      <section id="view-alerts" class="view">
+        <h1>Investment Alerts</h1>
+        <div id="alerts-list"></div>
+      </section>
+
       <section id="view-market" class="view">
         <h1>Auction House</h1>
         <div class="filters">
@@ -79,12 +80,10 @@
         <div id="market-table" class="table-container"></div>
       </section>
 
-      <!-- Item details -->
       <section id="view-item" class="view">
         <div id="item-details"></div>
       </section>
 
-      <!-- Portfolio -->
       <section id="view-portfolio" class="view">
         <h1>My Collection</h1>
         <div class="portfolio-controls">
@@ -99,20 +98,17 @@
         <div id="transaction-history"></div>
       </section>
 
-      <!-- Planner -->
       <section id="view-planner" class="view">
         <h1>Investment Planner</h1>
         <div id="planner-form" class="panel"></div>
         <div id="active-plans"></div>
       </section>
 
-      <!-- Watchlist -->
       <section id="view-watchlist" class="view">
         <h1>Watchlist</h1>
         <div id="watchlist-items"></div>
       </section>
 
-      <!-- Journal -->
       <section id="view-journal" class="view">
         <h1>Investment Journal</h1>
         <div class="journal-input-area">
@@ -122,7 +118,6 @@
         <div id="journal-entries"></div>
       </section>
 
-      <!-- AI -->
       <section id="view-ai" class="view">
         <h1>🍩 Donut AI</h1>
         <div id="ai-chat"></div>
@@ -133,7 +128,6 @@
         <div id="suggested-questions"></div>
       </section>
 
-      <!-- Compare -->
       <section id="view-compare" class="view">
         <h1>Item Comparison</h1>
         <div id="compare-selectors" class="panel"></div>
@@ -144,6 +138,7 @@
 
   <script src="js/api.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/history.js"></script>
   <script src="js/analysis.js"></script>
   <script src="js/charts.js"></script>
   <script src="js/ai.js"></script>

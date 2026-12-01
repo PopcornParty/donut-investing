@@ -76,6 +76,24 @@ function addPlan(plan) {
   appData.plans.push({ ...plan, id: Date.now(), created: Date.now() });
   saveData(appData);
 }
+function getAlerts() { return appData.alerts || []; }
+function addAlert(alert) {
+  if (!appData.alerts) appData.alerts = [];
+  const key = alert.key || alert.message;
+  const existing = appData.alerts.find(a => a.key === key && (Date.now() - a.ts) < 12 * 3600000);
+  if (existing) return;
+  appData.alerts.unshift({ ...alert, key, ts: Date.now(), read: false });
+  if (appData.alerts.length > 50) appData.alerts = appData.alerts.slice(0, 50);
+  saveData(appData);
+}
+function markAlertsRead() {
+  (appData.alerts || []).forEach(a => a.read = true);
+  saveData(appData);
+}
+function clearAlerts() {
+  appData.alerts = [];
+  saveData(appData);
+}
 function exportData() { return JSON.stringify(appData, null, 2); }
 function importData(json) {
   try {
