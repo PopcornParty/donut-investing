@@ -51,7 +51,7 @@
         <div class="stats-grid" id="dashboard-stats"></div>
         <div class="panels">
           <div class="panel" id="top-value"></div>
-          <div class="panel" id="movers"></div>
+          <div class="panel" id="high-value"></div>
           <div class="panel" id="most-listed"></div>
         </div>
       </section>
@@ -61,12 +61,21 @@
         <h1>Auction House</h1>
         <div class="filters">
           <select id="sort-by">
+            <option value="price">Highest Price</option>
             <option value="value">Highest Value</option>
-            <option value="price">Price</option>
-            <option value="listings">Listings</option>
+            <option value="listings">Listing Volume</option>
+          </select>
+          <select id="price-bracket">
+            <option value="0">All Prices</option>
+            <option value="100000">$100K+</option>
+            <option value="500000">$500K+</option>
+            <option value="1000000">$1M+</option>
+            <option value="10000000">$10M+</option>
+            <option value="100000000">$100M+</option>
           </select>
           <input type="text" id="market-search" placeholder="Filter items...">
         </div>
+        <div id="high-value-section" class="panel" style="margin-bottom:16px;display:none;"></div>
         <div id="market-table" class="table-container"></div>
       </section>
 
